@@ -13,6 +13,13 @@ It is a small library, not a framework: a schema, a linter, a compiler, four
 execution lanes, a scorer, a router, and a calibrator, all readable in an
 afternoon.
 
+
+## Demo Video
+
+[![Watch decision-spec demo](assets/demo-poster.png)](assets/demo.mp4)
+
+*[Watch the 18-second demo video (MP4)](assets/demo.mp4)*
+
 ## The problem: prompt-and-parse
 
 The default way to get a structured decision out of a language model is to ask
