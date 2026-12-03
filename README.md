@@ -63,7 +63,7 @@ text. That difference, not a better prompt, is the fix.
 ## Install
 
 ```sh
-pip install decision-spec
+pip install "git+https://github.com/MarkLernReBar/decision-spec.git"
 # or, from a checkout:
 pip install -e ".[dev]"
 ```
@@ -97,6 +97,10 @@ spec = load_spec("examples/vendor_eval.yaml")
 assert not [v for v in lint_spec(spec) if v.severity != "advisory"]
 compiled = compile_spec(spec)
 
+PAGE_TEXT = (
+    "CloudPeak Trust Center. Incident response notifications are sent within 30 days. "
+    "Subprocessors: amazon.com, cloudflare.com, snowflake.com. SOC 2 Type II certified."
+)
 chunks = [Chunk(id="c1", url="https://acme.test/security", text=PAGE_TEXT)]
 values = {}
 
