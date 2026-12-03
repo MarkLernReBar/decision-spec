@@ -164,23 +164,31 @@ class HTTPDecisionProvider:
         if not questions:
             return ProviderResponse(model=self.model)
         payload = _request_payload(self.model, state, questions)
+        attempts = max(1, self.max_retries)
         last: Exception | None = None
-        for attempt in range(max(1, self.max_retries)):
+        for attempt in range(attempts):
+            final_attempt = attempt == attempts - 1
             try:
                 response = self.http.post(self.endpoint, headers=self._headers, json=payload)
             except httpx.HTTPError as error:
                 last = error
-                self.sleep(2**attempt)
+                if not final_attempt:
+                    self.sleep(2**attempt)
                 continue
             if response.status_code == 429 or response.status_code >= 500:
                 last = ProviderUnavailable(f"provider http {response.status_code}")
-                retry_after = response.headers.get("retry-after")
-                self.sleep(float(retry_after) if retry_after else 2**attempt)
+                if not final_attempt:
+                    # Nothing is left to retry after the last attempt, so waiting
+                    # would only delay the report without changing the outcome.
+                    retry_after = response.headers.get("retry-after")
+                    self.sleep(float(retry_after) if retry_after else 2**attempt)
                 continue
             if response.status_code != 200:
                 raise ProviderUnavailable(f"provider http {response.status_code}")
             return ProviderResponse.model_validate(response.json())
-        raise ProviderUnavailable(f"provider failed after {self.max_retries} attempts: {last}")
+        raise ProviderUnavailable(
+            f"provider failed after {attempts} attempt{'' if attempts == 1 else 's'}: {last}"
+        )
 
 
 class MockProvider:

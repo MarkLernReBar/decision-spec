@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 
 from decision_spec.corpus import Chunk
 from decision_spec.models import Count, DecisionSpec
@@ -49,7 +50,7 @@ class Counted:
     entries: int
     chunks: int
     top_chunk_id: str
-    sample: list[str] = field(default_factory=list)
+    sample: list[str] = dc_field(default_factory=list)
 
     def basis(self) -> str:
         """The audit trail: enough to confirm the value equals the enumeration."""

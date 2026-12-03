@@ -171,9 +171,10 @@ def route_account(
     if tier_name and tier_name in spec.routing.priority_tiers:
         return Route(action="escalate", reason="priority tier", priority_tier=tier_name)
 
-    top_band = max(spec.scoring.bands, key=lambda name: spec.scoring.bands[name]) if (
-        spec.scoring and spec.scoring.bands
-    ) else "A"
+    scoring = spec.scoring
+    top_band = "A"
+    if scoring is not None and scoring.bands:
+        top_band = max(scoring.bands, key=lambda name: scoring.bands[name])
     if fit_band == top_band:
         return Route(action="escalate", reason=f"fit band {fit_band}")
 

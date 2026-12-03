@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 
 from decision_spec.client import (
     ChoiceAnswer,
@@ -59,7 +60,7 @@ class Extracted:
     chunk_id: str
     url: str
     confidence: float
-    probabilities: dict[str, float] = field(default_factory=dict)
+    probabilities: dict[str, float] = dc_field(default_factory=dict)
     candidates: int = 0
     chosen_id: str = ""
 

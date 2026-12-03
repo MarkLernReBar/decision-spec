@@ -48,6 +48,41 @@ Plus a **linter** that fails a bad spec before it spends a run, a **compiler**
 that expands inference blocks and DNF tier rules, and a **calibrator** that sets
 an admit threshold from labeled records.
 
+## The pipeline
+
+```mermaid
+flowchart TD
+    SPEC["YAML Spec<br/>one typed contract, one version, one pinned model"]
+    LINT["Linter<br/>fail before the run spends a token"]
+    COMPILE["Compiler<br/>expand inferences, compile DNF, check budget"]
+    LANES{"every field is selected, enumerated, or computed"}
+    EXTRACT["Extract<br/>pick a span that is already in the text"]
+    COUNT["Counting<br/>count distinct keys, persist the basis"]
+    INFER["Inferences<br/>compose a closed catalog"]
+    DERIVED["Derived<br/>label from what code can see"]
+    SCORE["Probability-Mass Scoring<br/>max * P(acceptable), readiness reported apart"]
+    GATE["Asymmetric Gate<br/>drop only below the floor; abstain is a third outcome"]
+    CAL["Calibration<br/>thresholds from labels, diagnostics without"]
+
+    SPEC --> LINT --> COMPILE --> LANES
+    LANES --> EXTRACT
+    LANES --> COUNT
+    LANES --> INFER
+    LANES --> DERIVED
+    EXTRACT --> SCORE
+    COUNT --> SCORE
+    INFER --> SCORE
+    DERIVED --> SCORE
+    SCORE --> GATE --> CAL
+```
+
+Each arrow is a refusal, not just a handoff. The linter refuses a spec whose
+questions are unanswerable; the compiler refuses one whose inferences cannot
+expand; the four lanes refuse to produce a value with no evidence behind it; the
+scorer refuses to call a share of points a probability; the gate refuses to drop
+an uncertain account; and calibration refuses to hand out a threshold the labels
+do not support.
+
 ## Why prompt-and-parse fails, in one worked example
 
 A model asked to read a page and return a portfolio size returned `8` for a site
@@ -237,9 +272,12 @@ docs/adr/         the distilled decisions
 
 ```sh
 ruff check src tests examples
+mypy src --ignore-missing-imports
 pytest -v
 PYTHONPATH=src python3 examples/demo.py
 ```
+
+The package ships `py.typed`, so downstream projects type-check against it.
 
 ## Documentation
 

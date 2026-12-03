@@ -6,7 +6,7 @@ import pytest
 from conftest import EXAMPLE_SPEC
 from pydantic import ValidationError
 
-from decision_spec.models import Count, DecisionSpec, Extract, Inference, Tier
+from decision_spec.models import Count, DecisionSpec, Extract, Inference, NoulDecision, Tier
 from decision_spec.spec_io import dump_spec, load_spec, loads_spec
 
 
@@ -32,6 +32,26 @@ decisions:
     spec = loads_spec(yaml_text)
     assert set(spec.gates[0].criteria) == {"true", "false"}
     assert set(spec.decisions[0].criteria) == {"true", "false"}
+
+
+def test_criteria_rejects_a_third_side():
+    """A yes/no question has two sides; any other key would never be read."""
+    with pytest.raises(ValidationError):
+        NoulDecision(
+            field="mfa",
+            instructions="Documentation states multi-factor authentication is supported.",
+            criteria={"true": "a", "false": "b", "certified": "c"},
+        )
+
+
+def test_criteria_accepts_one_side_so_the_linter_can_report_it():
+    """A half-written mapping parses; the missing side is a lint violation, not a crash."""
+    decision = NoulDecision(
+        field="mfa",
+        instructions="Documentation states multi-factor authentication is supported.",
+        criteria={"true": "A help article lists it."},
+    )
+    assert decision.criteria == {"true": "A help article lists it."}
 
 
 def test_extract_pattern_must_compile():

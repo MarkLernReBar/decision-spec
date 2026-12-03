@@ -20,7 +20,17 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+CRITERIA_SIDES = ("true", "false")
 
 
 def _stringify_bool_keys(value: object) -> object:
@@ -40,6 +50,32 @@ def _stringify_bool_keys(value: object) -> object:
         else:
             out[key] = item
     return out
+
+
+def _only_two_sides(value: dict[str, str]) -> dict[str, str]:
+    """Reject any criteria key that is not one of the two sides of a yes/no question.
+
+    A key such as ``certified`` on a Noul question is a third side of a question
+    that has two, and would simply never be read, so it is rejected at parse time
+    instead of silently ignored. Requiring *both* sides is the linter's job, so a
+    partially written spec still parses and reports a readable violation.
+    """
+    unexpected = [key for key in value if key not in CRITERIA_SIDES]
+    if unexpected:
+        raise ValueError(
+            f"criteria keys must be {list(CRITERIA_SIDES)!r}, got unexpected {unexpected!r}"
+        )
+    return value
+
+
+#: Criteria for a yes/no question. Keys are constrained to ``true``/``false`` at
+#: parse time, but the mapping stays a plain ``str``-keyed mapping so every lane
+#: that reads it can share one type.
+NoulCriteria = Annotated[
+    dict[str, str],
+    BeforeValidator(_stringify_bool_keys),
+    AfterValidator(_only_two_sides),
+]
 
 
 class Status(StrEnum):
@@ -115,15 +151,10 @@ class Gate(BaseModel):
     id: str = Field(min_length=1)
     type: Literal["noul"] = "noul"
     instructions: str = Field(min_length=1)
-    criteria: dict[Literal["true", "false"], str]
+    criteria: NoulCriteria
     drop_below: float = Field(default=0.10, gt=0.0, lt=1.0)
     invert: bool = False
     status: Status = Status.NEEDS_INPUT
-
-    @field_validator("criteria", mode="before")
-    @classmethod
-    def _coerce_bool_keys(cls, value: object) -> object:
-        return _stringify_bool_keys(value)
 
 
 class NoulDecision(BaseModel):
@@ -135,15 +166,10 @@ class NoulDecision(BaseModel):
     type: Literal["noul"] = "noul"
     group: str | None = None
     instructions: str = Field(min_length=1)
-    criteria: dict[Literal["true", "false"], str]
+    criteria: NoulCriteria
     invert: bool = False
     method: Method = Method.NORMAL
     status: Status = Status.NEEDS_INPUT
-
-    @field_validator("criteria", mode="before")
-    @classmethod
-    def _coerce_bool_keys(cls, value: object) -> object:
-        return _stringify_bool_keys(value)
 
 
 class ChoiceDecision(BaseModel):
@@ -195,13 +221,8 @@ class Signal(BaseModel):
     field: str = Field(min_length=1)
     kind: Literal["presence_noul", "dated_llm"] = "presence_noul"
     instructions: str = Field(min_length=1)
-    criteria: dict[Literal["true", "false"], str] | None = None
+    criteria: NoulCriteria | None = None
     status: Status = Status.NEEDS_INPUT
-
-    @field_validator("criteria", mode="before")
-    @classmethod
-    def _coerce_bool_keys(cls, value: object) -> object:
-        return _stringify_bool_keys(value)
 
 
 class Extract(BaseModel):
