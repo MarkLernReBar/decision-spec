@@ -1,61 +1,84 @@
 # decision-spec
 
-Compile a YAML decision model into executable, auditable judgments.
+**Selection over Generation makes hallucinated citations unrepresentable in the type system instead of relying on post-hoc prompt-and-parse checks.**
+`decision-spec` compiles a versioned YAML decision model into four proof-bound execution lanes, probability-mass scoring, abstention as a third routing outcome, and finite-sample conformal calibration (`tp / (k + 1)`) on Python 3.11+ with `pydantic`, `pyyaml`, and `httpx`.
 
-`decision-spec` turns a written rubric — *what counts as a good vendor, which
-accounts are worth a rep's time, which records satisfy a policy* — into a typed
-spec that a pipeline can run. Every field it produces is either **selected** from
-a stored document, **enumerated** from a declared pattern, or **computed** in
-code. Nothing is generated from a model's memory, and nothing is written without
-a proof you can re-derive.
+[![CI](https://github.com/MarkLernReBar/decision-spec/actions/workflows/ci.yml/badge.svg)](https://github.com/MarkLernReBar/decision-spec/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![Tests: 143 passed](https://img.shields.io/badge/tests-143%20passed-brightgreen)
+![Deps: pydantic | pyyaml | httpx](https://img.shields.io/badge/deps-pydantic%20%7C%20pyyaml%20%7C%20httpx-informational)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-It is a small library, not a framework: a schema, a linter, a compiler, four
-execution lanes, a scorer, a router, and a calibrator, all readable in an
-afternoon.
+![decision-spec demo](assets/demo.gif)
 
+[Watch full-resolution MP4](assets/demo.mp4)
 
-## Demo Video
+## Why standard approaches break
 
-[![Watch decision-spec demo](assets/demo-poster.png)](assets/demo.mp4)
+Asking a language model for JSON and parsing the reply relies on generation. Its failures look identical to valid rows in a database.
 
-*[Watch the 16-second mechanics-to-value demo (MP4)](assets/demo.mp4)*
-
-## The problem: prompt-and-parse
-
-The default way to get a structured decision out of a language model is to ask
-for JSON and parse it. That is generation, and it has three failure modes that
-look identical to success in a database:
-
-1. **It can invent a value.** Ask a model for a number and a quote and it can
-   return a plausible number with a quote that does not appear in the source. If
-   you check the quote afterwards, you have built a detector, not a guarantee.
-2. **It hides its uncertainty.** A bare `"fit": true` carries no probability, so
-   a confident wrong answer and a hesitant right one arrive looking the same.
-3. **It drifts silently.** A prompt edit, a model version bump, or a paraphrase
-   changes the answers, and nothing in the repository records what changed.
-
-`decision-spec` is built the other way around. The judgment is a **System-1
-decision model**: a typed contract with calibrated probabilities, compiled into
-questions with a known shape, scored as a probability mass, and gated so that an
-uncertain case is escalated rather than dropped. The document is the contract,
-the run is its evaluation, and a change to the contract is a new version.
-
-## What's in the box
-
-| Lane | What it does | Why it's safe |
+| Failure mode | What naive setups do | What decision-spec guarantees mechanically |
 | --- | --- | --- |
-| **Extract** | Selects a field's value from candidate spans a regex found in the text. | The stored value is a substring of a stored document by construction, so a fabricated citation is not representable. |
-| **Counting** | Counts *distinct* entries a declared pattern matches. | The value is reproducible by re-running the pattern; the basis is persisted beside it. |
-| **Inferences** | Composes a closed catalog from capability evidence. | An explicit mention wins; otherwise a versioned capability map implies it, with the probability written down. |
-| **Derived** | Labels a source from what code can already see. | No model call, so it cannot hallucinate. |
-| **Scoring** | Sums components as `max * P(acceptable)`. | The score is a probability mass, and readiness is reported separately. |
-| **Routing** | Gate, abstain, rejudge, or escalate. | An uncertain account is escalated and annotated, never dropped. |
+| Fabricated values and quotes | Ask an LLM for JSON and check quotes after generation. A model asked for portfolio size on a page reading "3 COTTAGES" returned `8`, a number absent from the text. | `select_extracts` offers only masked regex spans from stored chunks plus `none`. Every stored value is a verbatim substring of a stored document by construction. |
+| Hidden uncertainty in booleans | Emit bare `"fit": true` or `false` flags, so a confident wrong answer and a hesitant right answer arrive looking identical. | `score_account` computes probability mass (`max * P(acceptable)`) and reports readiness apart from the score instead of treating a point share as a probability. |
+| Missing evidence treated as rejection | Score thin or unreadable pages as zero and drop valid accounts from downstream queues without a trace. | `route_account` treats abstention (`no_evidence`) as a third outcome. An account with nothing to judge is never scored, banded, or written, and escalations only add annotations. |
+| Unverified count hallucinations | Ask a model to count items or links across scraped pages, producing counts measured up to seven times low on dense sites. | `count_fields` enumerates distinct pattern keys across the corpus and persists the key basis so any audit can re-derive the count. |
+| Overconfident thresholds and silent drift | Hardcode a raw confidence cutoff on unpinned `latest` models, where 5 clean admissions out of 5 looks like `1.00` precision. | `lint_spec` rejects `latest` model tags, and `calibrate_threshold` enforces finite-sample conservative precision `tp / (k + 1)`, scoring 5/5 as `5/6 = 0.833`. |
 
-Plus a **linter** that fails a bad spec before it spends a run, a **compiler**
-that expands inference blocks and DNF tier rules, and a **calibrator** that sets
-an admit threshold from labeled records.
+## Verify in 30 seconds
 
-## The pipeline
+Install the package, run the 143-test suite, and execute the full offline pipeline with zero API keys and zero network access:
+
+```sh
+pip install -e ".[dev]"
+pytest -q
+PYTHONPATH=src python3 examples/demo.py
+```
+
+Or install directly from GitHub:
+
+```sh
+pip install "git+https://github.com/MarkLernReBar/decision-spec.git"
+```
+
+Run the CLI verbs against the bundled vendor-qualification spec:
+
+```sh
+decision-spec validate examples/vendor_eval.yaml
+decision-spec compile  examples/vendor_eval.yaml --out compiled.yaml
+decision-spec eval     examples/vendor_eval.yaml --corpus corpus.json
+```
+
+Excerpt from running `PYTHONPATH=src python3 examples/demo.py`:
+
+```text
+1. VALIDATE
+   vendor-qualification v1: 0 error(s), 0 advisory
+3. COUNTING (enumerate, deduplicate, record a basis)
+   subprocessor_count = 3 (source=trust_center_subprocessors)
+     basis: distinct=3;chunks=1;keys=amazon,cloudflare,snowflake
+     re-derivable from the corpus: True
+4. EXTRACT (select a span; never write one)
+   1 candidate span(s) offered for 'incident_disclosure_days':
+     incident_disclosure_days:0: '30 days'  <- cloudpeak.example:0
+   selected incident_disclosure_days = '30' (P=0.90)
+     verbatim substring of the cited chunk: True
+6. SCORING and ROUTING  (cloudpeak.example)
+   fit_score=81.8  band=A  verdict=Qualified
+   route: escalate  (fit band A)
+8. ABSTENTION  (northwind.example: a thin page with no security content)
+   extract selected: nothing
+   route: no_evidence (no evidence) / no_evidence (no chunks)
+7. CALIBRATION (finite-sample threshold + label-free diagnostics)
+   tau_admit=66.00  bound_met=False
+   empirical=1.000  conservative(tp/(k+1))=0.833  wilson_lb=0.753
+demo complete: validate -> compile -> counting -> extract -> inferences
+-> scoring -> routing -> calibration, all offline
+```
+
+## Architecture and core mechanics
+
+`decision-spec` evaluates a System-1 decision model as a versioned typed contract. Every arrow in the pipeline is a refusal point. The linter refuses unanswerable specs, the compiler refuses unexpandable inferences, the four lanes refuse values with no evidence behind them, the scorer refuses to call a point share a probability, the gate refuses to drop an uncertain account, and calibration refuses to emit a threshold that the labels do not support.
 
 ```mermaid
 flowchart TD
@@ -83,50 +106,20 @@ flowchart TD
     SCORE --> GATE --> CAL
 ```
 
-Each arrow is a refusal, not just a handoff. The linter refuses a spec whose
-questions are unanswerable; the compiler refuses one whose inferences cannot
-expand; the four lanes refuse to produce a value with no evidence behind it; the
-scorer refuses to call a share of points a probability; the gate refuses to drop
-an uncertain account; and calibration refuses to hand out a threshold the labels
-do not support.
+### Execution lanes
 
-## Why prompt-and-parse fails, in one worked example
+| Lane | What it does | Why it is safe |
+| --- | --- | --- |
+| Extract | Selects a field value from candidate spans a regex found in the text. | The stored value is a substring of a stored document by construction, so a fabricated citation is not representable. |
+| Counting | Counts distinct entries that match a declared pattern. | Re-running the pattern reproduces the count, and the key basis is persisted beside it. |
+| Inferences | Composes a closed catalog from capability evidence. | An explicit mention wins. Otherwise, a versioned capability map implies the item with its probability written down. |
+| Derived | Labels a source from what code can already inspect. | No model call executes, so it cannot hallucinate. |
+| Scoring | Sums components as `max * P(acceptable)`. | The score is a probability mass, and readiness is reported separately. |
+| Routing | Applies gate, abstention, rejudge, or escalation rules. | An uncertain account is escalated and annotated, never dropped. |
 
-A model asked to read a page and return a portfolio size returned `8` for a site
-whose only relevant text was `3 COTTAGES` — the name of the retreat. The number
-`8` is not in the page. A checker that looks for the quote catches it only if the
-quote happens to be there.
+Alongside the lanes, `lint_spec` rejects malformed contracts before spending a run, `compile_spec` expands inference blocks and DNF tier rules, and `calibrate_threshold` computes admit thresholds from labeled records.
 
-The same page asked as a **selection** — *here are the spans a parser found;
-which one fills this field, or none?* — returns `none`, because `8` is not among
-the options and `none` is. Selection cannot produce a number that is not in the
-text. That difference, not a better prompt, is the fix.
-
-## Install
-
-```sh
-pip install "git+https://github.com/MarkLernReBar/decision-spec.git"
-# or, from a checkout:
-pip install -e ".[dev]"
-```
-
-Python 3.11+. Runtime dependencies: `pydantic`, `pyyaml`, `httpx`.
-
-## Quickstart
-
-```sh
-decision-spec validate examples/vendor_eval.yaml
-decision-spec compile  examples/vendor_eval.yaml --out compiled.yaml
-decision-spec eval     examples/vendor_eval.yaml --corpus corpus.json
-```
-
-Run the whole thing with no key and no network:
-
-```sh
-PYTHONPATH=src python3 examples/demo.py
-```
-
-From Python:
+### Python API example
 
 ```python
 from decision_spec import (
@@ -159,7 +152,7 @@ route = route_account(spec, values, scored.fit_band)
 print(scored.fit_score, scored.fit_band, scored.readiness, route.action)
 ```
 
-## The spec at a glance
+### The spec at a glance
 
 ```yaml
 spec: vendor-qualification
@@ -206,58 +199,30 @@ scoring:
   bands: {A: 80, B: 65, C: 45, D: 0}
 ```
 
-## Design principles
-
-Each of these is the fix for a failure that was observed, not a preference. The
-reasoning is recorded in [`docs/adr/`](docs/adr/).
-
-1. **One typed contract per version.** Gates, decisions, measures, extractors,
-   counters, inferences, scoring, routing, and the token budget live in one
-   file. A change is a new version, never a silent edit.
-2. **The gate is asymmetric.** Drop only below a floor; everything else passes,
-   including the uncertain. Silent supply loss is the worst outcome, so the gate
-   is deliberately one-sided.
-3. **Pin the model.** Thresholds calibrated on one snapshot do not transfer to
-   another, so `provider_model` must name a dated version and the linter rejects
-   `latest`.
-4. **Proof by construction.** A value is evidence: a span, a pattern, or a code
-   computation. A citation that was never in the document is not representable.
-5. **Escalation annotates, never drops.** A reviewer's output is written beside
-   the pipeline's own decision. The worst case of a review is a wasted
-   annotation, not a lost account.
-6. **Inference over a closed set.** Open-ended "list what this company probably
-   has" becomes auditable once the output space is a frozen catalog and the
-   norms are a versioned capability map.
-7. **A score is a probability mass.** A multi-option component earns
-   `max * P(acceptable)`, credit-weighted so an escape option earns the neutral
-   half. A share-of-points split caps the reachable score for reasons nothing
-   can see.
-8. **Abstention is a third outcome.** "No evidence was selected" is not "not a
-   fit". An account with nothing to judge is never scored, banded, or written.
-9. **Extract selects; it does not generate.** The parser's candidates are the
-   weak link, so URLs and markdown are masked and the offer is bounded by
-   `min_value` and `max_candidates`.
-10. **Counting is enumeration.** Distinct keys across the whole corpus, with a
-    belief floor and a persisted basis. A link count is a page count, and it was
-    measured up to seven times low on the sites that matter.
-
 ## Calibration
 
-A confidence number is not a threshold. `calibrate_threshold` takes labeled
-records and picks the **lowest** admit threshold whose finite-sample conservative
-precision meets a target. The conservative precision of admitting `k` records of
-which `tp` are positive is `tp / (k + 1)` — five admissions with no error is
-`5/6`, not `1.0`, until the sample is larger. When the bound cannot be reached,
-the result says so (`bound_met=False`) and returns the most conservative
-observed threshold instead of pretending.
+A raw confidence number is not an operating threshold. `calibrate_threshold` takes labeled records and selects the lowest admit threshold whose finite-sample conservative precision meets a target. The conservative precision of admitting `k` records where `tp` are positive is `tp / (k + 1)`. Five admissions with zero errors give `5/6 = 0.833`, not `1.0`, until the labeled sample grows. When the sample cannot reach the target bound, `calibrate_threshold` sets `bound_met=False` and returns the most conservative observed threshold instead of fabricating certainty.
 
-Before any labels exist, `label_free_diagnostics` reports coverage, score spread,
-distribution entropy, and the abstention rate — all of which say whether the run
-is producing usable signal without a ground truth.
+Before labels exist, `label_free_diagnostics` reports coverage, score spread, distribution entropy, and abstention rate so you can verify whether a run produces usable signal without ground truth.
+
+## Design principles
+
+Each rule fixes an observed production failure and is documented in [`docs/adr/`](docs/adr/).
+
+1. **One typed contract per version.** Gates, decisions, measures, extractors, counters, inferences, scoring, routing, and token budgets live in one file. A change requires a new version instead of a silent edit.
+2. **Asymmetric gating.** Drop only below a floor and pass everything else, including uncertain cases. Silent supply loss is worse than a deferred review.
+3. **Model pinning.** Thresholds calibrated on one snapshot do not transfer to another, so `provider_model` must name a dated version and `lint_spec` rejects `latest`.
+4. **Proof by construction.** Every value binds to a span, a pattern match, or a code computation. A citation absent from the document is unrepresentable.
+5. **Additive escalation.** A reviewer writes annotations beside the pipeline decision. The worst case of review is a wasted annotation, never a dropped account.
+6. **Closed-set inference.** Open-ended guessing becomes auditable when the output space is a frozen catalog backed by a versioned capability map.
+7. **Probability-mass scoring.** Each multi-option component earns `max * P(acceptable)`, with credit weighting so escape options earn the neutral half instead of distorting reachable maxima.
+8. **Abstention as a third outcome.** Selecting no evidence is distinct from failing fit. An account with nothing to judge is never scored, banded, or written.
+9. **Selection in extraction.** Because regex candidates bound what the model can see, URLs and markdown are masked and offers are bounded by `min_value` and `max_candidates`.
+10. **Enumeration in counting.** `count_fields` deduplicates keys across the corpus with a belief floor and persisted basis instead of trusting link or page counts.
 
 ## Project layout
 
-```
+```text
 src/decision_spec/
   models.py       the YAML schema and its validators
   linter.py       compile-time rules (one per known failure shape)
@@ -272,7 +237,7 @@ src/decision_spec/
   cli.py          validate / compile / eval
 examples/         a domain-neutral spec and an offline end-to-end demo
 tests/            one test per lint rule, per lane, and per CLI verb
-docs/adr/         the distilled decisions
+docs/adr/         the distilled architecture decisions
 ```
 
 ## Development
@@ -284,14 +249,31 @@ pytest -v
 PYTHONPATH=src python3 examples/demo.py
 ```
 
-The package ships `py.typed`, so downstream projects type-check against it.
+The package ships `py.typed` (PEP 561) so downstream projects type-check against it directly.
 
 ## Documentation
 
-- [`docs/architecture.md`](docs/architecture.md) — modules, data flow, and the
-  spec lifecycle.
-- [`docs/adr/`](docs/adr/) — the distilled architecture decisions.
+- [Architecture overview](docs/architecture.md) covers modules, data flow, and the spec lifecycle.
+- [Architecture decision records](docs/adr/) record the observed failures behind each rule.
+
+<!-- PORTFOLIO_STACK_START -->
+## Part of the Proof-Carrying Agents stack
+
+This repository belongs to **Layer 1. Honest perception and grounded decisions** in Mark Lerner's open-source [Proof-Carrying Agents portfolio](https://github.com/MarkLernReBar). Every repository replaces prompt guesswork with a mechanical check you can verify offline.
+
+| Repository | Mechanical guarantee |
+| --- | --- |
+| **decision-spec** (this repo) | YAML decision compiler with selection over generation and conformal calibration |
+| [evidence-web](https://github.com/MarkLernReBar/evidence-web) | SSRF DNS-pinned web fetch, HTTP 200 CAPTCHA guards, and CDP render checks |
+| [quotebank](https://github.com/MarkLernReBar/quotebank) | Zero-AWS TypeScript HMAC search relays, R2 Page Bank, DO pacer, and 0ms quote verification |
+| [fact-truth-spine](https://github.com/MarkLernReBar/fact-truth-spine) | Prompt-injection HTML sanitizer, exact-offset UUIDv5 fact spine, and provider certification |
+| [mail-oracle](https://github.com/MarkLernReBar/mail-oracle) | Pure-Python RFC 1035 DNS topology, 4-tier email lattice, and zero-false-verified QA |
+| [measured-osint-skills](https://github.com/MarkLernReBar/measured-osint-skills) | Holdout-measured OSINT agent skills with explicit refusal contracts |
+| [mobile-intel-waterfall](https://github.com/MarkLernReBar/mobile-intel-waterfall) | 4-tier early-stop mobile discovery waterfall with cached Twilio Lookup validation |
+
+Explore all 6 layers and the complete architecture map on the [MarkLernReBar profile](https://github.com/MarkLernReBar).
+<!-- PORTFOLIO_STACK_END -->
 
 ## License
 
-MIT © 2026 Mark Lerner.
+MIT License. Copyright (c) 2026 Mark Lerner. See [LICENSE](LICENSE).
